@@ -8,6 +8,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
+use function array_slice;
 use function count;
 use function func_num_args;
 use function in_array;
@@ -533,15 +534,40 @@ class PostgresGrammar extends Grammar
      */
     protected function compileUpdateColumns(Builder $query, array $values)
     {
-        return (new Collection($values))->map(function ($value, $key) {
+        return $this->groupColumnsForUpdate($values)->map(function ($group) {
+            if (count($group) > 1) {
+                return $this->compileJsonUpdatePaths($group);
+            }
+
+            $key = array_key_first($group);
             $column = last(explode('.', $key));
 
             if ($this->isJsonSelector($key)) {
-                return $this->compileJsonUpdateColumn($column, $value);
+                return $this->compileJsonUpdateColumn($column, $group[$key]);
             }
 
-            return $this->wrap($column).' = '.$this->parameter($value);
+            return $this->wrap($column).' = '.$this->parameter($group[$key]);
         })->implode(', ');
+    }
+
+    /**
+     * Group JSON paths by target column so assignments and bindings share the same order.
+     *
+     * @return \Illuminate\Support\Collection
+     */
+    protected function groupColumnsForUpdate(array $values)
+    {
+        $groups = [];
+
+        foreach ($values as $key => $value) {
+            $column = $this->isJsonSelector($key)
+                ? Str::afterLast(Str::before($key, '->'), '.').'->'
+                : $key;
+
+            $groups[$column][$key] = $value;
+        }
+
+        return new Collection($groups);
     }
 
     /**
@@ -581,13 +607,28 @@ class PostgresGrammar extends Grammar
      */
     protected function compileJsonUpdateColumn($key, $value)
     {
-        $segments = explode('->', $key);
+        return $this->compileJsonUpdatePaths([$key => $value]);
+    }
 
-        $field = $this->wrap(array_shift($segments));
+    /**
+     * Compile multiple JSON paths into a single assignment.
+     *
+     * @return string
+     */
+    protected function compileJsonUpdatePaths(array $values)
+    {
+        $column = Str::before(array_key_first($values), '->');
+        $field = $this->wrap(Str::afterLast($column, '.'));
+        $expression = "{$field}::jsonb";
 
-        $path = "'{".implode(',', $this->wrapJsonPathAttributes($segments, '"'))."}'";
+        foreach ($values as $key => $value) {
+            $segments = array_slice(explode('->', $key), 1);
+            $path = "'{".implode(',', $this->wrapJsonPathAttributes($segments, '"'))."}'";
 
-        return "{$field} = jsonb_set({$field}::jsonb, {$path}, {$this->parameter($value)})";
+            $expression = "jsonb_set({$expression}, {$path}, {$this->parameter($value)})";
+        }
+
+        return "{$field} = {$expression}";
     }
 
     /**
@@ -680,7 +721,8 @@ class PostgresGrammar extends Grammar
      */
     public function prepareBindingsForUpdateFrom(array $bindings, array $values)
     {
-        $values = (new Collection($values))
+        $values = $this->groupColumnsForUpdate($values)
+            ->collapse()
             ->map(function ($value, $column) {
                 return is_array($value) || ($this->isJsonSelector($column) && ! $this->isExpression($value))
                     ? json_encode($value)
@@ -721,7 +763,7 @@ class PostgresGrammar extends Grammar
     #[\Override]
     public function prepareBindingsForUpdate(array $bindings, array $values)
     {
-        $values = (new Collection($values))->map(function ($value, $column) {
+        $values = $this->groupColumnsForUpdate($values)->collapse()->map(function ($value, $column) {
             return is_array($value) || ($this->isJsonSelector($column) && ! $this->isExpression($value))
                 ? json_encode($value)
                 : $value;

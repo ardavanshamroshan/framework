@@ -51,6 +51,28 @@ final class QueryBuilderUpdateTest extends DatabaseTestCase
     }
 
     #[RequiresDatabase(['sqlite', 'mysql', 'mariadb', 'pgsql'])]
+    public function testUpdateMultipleJsonPathsInSameColumn(): void
+    {
+        $id = DB::table('example')->insertGetId([
+            'payload' => json_encode(['theme' => 'dark', 'email' => false, 'sms' => true]),
+        ]);
+
+        DB::table('example')->where('id', $id)->update([
+            'payload->email' => true,
+            'status' => 'active',
+            'payload->sms' => false,
+        ]);
+
+        $row = DB::table('example')->find($id);
+        $payload = json_decode($row->payload, true);
+
+        $this->assertSame('active', $row->status);
+        $this->assertSame('dark', $payload['theme']);
+        $this->assertTrue($payload['email']);
+        $this->assertFalse($payload['sms']);
+    }
+
+    #[RequiresDatabase(['sqlite', 'mysql', 'mariadb', 'pgsql'])]
     public function testUpdateJsonPathWithArray(): void
     {
         DB::table('example')->insert([

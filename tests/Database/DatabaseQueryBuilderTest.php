@@ -5905,6 +5905,19 @@ final class DatabaseQueryBuilderTest extends TestCase
         $builder->from('users')->update(['options->language' => new Raw("'null'")]);
     }
 
+    public function testPostgresUpdateFromWithMultipleJsonPaths()
+    {
+        $builder = $this->getPostgresBuilder();
+        $builder->getConnection()->expects('update')
+            ->with('update "users" set "options" = jsonb_set(jsonb_set("options"::jsonb, \'{"language"}\', ?), \'{"tags",0}\', ?), "name" = ? where "id" = ?', ['"en"', '"Laravel"', 'Taylor', 1]);
+
+        $builder->from('users')->where('id', 1)->updateFrom([
+            'users.options->language' => 'en',
+            'name' => 'Taylor',
+            'options->tags[0]' => 'Laravel',
+        ]);
+    }
+
     public function testPostgresUpdateWrappingJsonArray()
     {
         $builder = $this->getPostgresBuilder();
