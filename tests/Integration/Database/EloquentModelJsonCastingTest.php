@@ -2,6 +2,7 @@
 
 namespace Illuminate\Tests\Integration\Database\EloquentModelJsonCastingTest;
 
+use Illuminate\Database\Eloquent\MissingAttributeException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Collection;
@@ -43,6 +44,27 @@ final class EloquentModelJsonCastingTest extends DatabaseTestCase
         ]);
 
         $this->assertEquals(['key1' => 'value1'], $object->array_as_json_field);
+    }
+
+    public function testUpdatingAJsonPathRequiresTheColumnInStrictMode(): void
+    {
+        $settings = ['theme' => 'light', 'locale' => 'fr'];
+        $record = JsonCast::create(['array_as_json_field' => $settings]);
+        $partial = JsonCast::select('id')->findOrFail($record->id);
+
+        $originalMode = Model::preventsAccessingMissingAttributes();
+        Model::preventAccessingMissingAttributes();
+
+        try {
+            $this->expectException(MissingAttributeException::class);
+            $this->expectExceptionMessage('[array_as_json_field]');
+
+            $partial->update(['array_as_json_field->theme' => 'dark']);
+        } finally {
+            Model::preventAccessingMissingAttributes($originalMode);
+
+            $this->assertEquals($settings, $record->fresh()->array_as_json_field);
+        }
     }
 
     public function testObjectsAreCastable(): void

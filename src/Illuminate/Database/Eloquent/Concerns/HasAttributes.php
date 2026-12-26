@@ -1398,6 +1398,13 @@ trait HasAttributes
      */
     protected function getArrayAttributeByKey($key)
     {
+        if (static::preventsAccessingMissingAttributes() &&
+            ! array_key_exists($key, $this->attributes) &&
+            ! $this->hasAnyGetMutator($key) &&
+            ! $this->isClassCastable($key)) {
+            $this->throwMissingAttributeExceptionIfApplicable($key);
+        }
+
         if (! isset($this->attributes[$key])) {
             return [];
         }

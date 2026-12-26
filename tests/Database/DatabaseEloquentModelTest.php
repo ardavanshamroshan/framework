@@ -1411,6 +1411,34 @@ final class DatabaseEloquentModelTest extends TestCase
         );
     }
 
+    public function testFillingJSONAttributesReportsOnlyMissingColumns()
+    {
+        $model = (new EloquentModelStub)->newFromBuilder(['options' => null]);
+        $model->mergeCasts(['settings' => AsArrayObject::class, 'options' => 'array']);
+
+        $originalMode = Model::preventsAccessingMissingAttributes();
+        Model::preventAccessingMissingAttributes();
+        $missing = [];
+        Model::handleMissingAttributeViolationUsing(function ($model, $key) use (&$missing): void {
+            $missing[] = $key;
+        });
+
+        try {
+            $model->fill([
+                'meta->name' => 'Taylor',
+                'options->theme' => 'dark',
+                'settings->enabled' => true,
+                'list_items->name' => 'Taylor',
+            ]);
+
+            $this->assertSame(['meta'], $missing);
+            $this->assertSame(['theme' => 'dark'], $model->options);
+        } finally {
+            Model::preventAccessingMissingAttributes($originalMode);
+            Model::handleMissingAttributeViolationUsing(null);
+        }
+    }
+
     public function testFillingJSONAttributesKeepsUnsavedChangesOnCastObjects()
     {
         $model = new EloquentModelCastingStub;
